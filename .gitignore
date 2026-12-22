@@ -1,4 +1,4 @@
-# Личные выгрузки: слова, кадры и звук серий
+# Personal exports: words, frames and audio from shows
 lln_*
 wordberry-*.json
 .claude/

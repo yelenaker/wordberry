@@ -1,4 +1,4 @@
-// Эти значения не секретные: доступ к словам закрывают правила Firestore (firestore.rules), а не ключ.
+// These values are not secret: words are protected by the Firestore rules (firestore.rules), not by the key.
 const FIREBASE = {
   apiKey: 'AIzaSyAnLDKNwMwjpudWIoeiqRZNAIFozIM4Z24',
   authDomain: 'wordberry-3c87f.firebaseapp.com',

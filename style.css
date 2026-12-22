@@ -1,4 +1,4 @@
-/* Палитра: Black Feather, After the Storm, Aqua Bloom, Socialist. Фирменная форма — лист: два острых угла, два круглых. */
+/* Palette: Black Feather, After the Storm, Aqua Bloom, Socialist. Signature shape: a leaf with two sharp and two round corners. */
 :root {
   --night: #0b2224;
   --deep: #14363a;
@@ -72,7 +72,7 @@ button:has(.icon) { display: inline-flex; align-items: center; gap: 8px; }
 #account small { display: block; color: var(--muted); font-weight: 400; }
 summary { cursor: pointer; color: var(--muted); }
 
-/* Главная */
+/* Home */
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: center; margin: 28px 0 64px; }
 .deck { position: relative; height: 330px; }
 .deck div { position: absolute; left: 50%; top: 24px; width: min(300px, 78%); background: var(--storm); border-radius: var(--leaf); overflow: hidden; box-shadow: 0 18px 40px rgb(0 0 0 / .45); }
@@ -95,7 +95,7 @@ progress::-webkit-progress-bar { background: var(--storm); }
 progress::-webkit-progress-value { background: var(--aqua); border-radius: 4px; }
 progress::-moz-progress-bar { background: var(--aqua); }
 
-/* Карточка слова */
+/* Word card */
 .frame { background: var(--deep); border: 0; border-radius: var(--leaf); overflow: hidden; text-align: center; }
 .frame img { width: 100%; height: min(34vh, 340px); object-fit: cover; background: var(--storm); }
 .subs { padding: 20px; }
@@ -106,7 +106,7 @@ progress::-moz-progress-bar { background: var(--aqua); }
 .ear.ear { flex-direction: column; justify-content: center; padding: 56px 20px; font-size: 1.05rem; width: 100%; }
 .ear .icon { width: 96px; height: 96px; }
 
-/* Занятие */
+/* Study session */
 .study { width: 100%; max-width: 680px; margin: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .study-top { display: flex; gap: 14px; align-items: center; }
 .study-top progress { margin: 0; flex: 1; }
@@ -146,7 +146,7 @@ mark { background: var(--aqua); color: var(--night); padding: 0 5px; border-radi
 .shake { animation: shake .4s; border-color: var(--berry-light); }
 @keyframes shake { 25% { transform: translateX(-6px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-4px); } }
 
-/* Игры */
+/* Games */
 .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; width: 100%; }
 .games a { background: var(--storm); border-radius: var(--leaf-small); padding: 20px 22px; text-decoration: none; }
 .games a + a { background: var(--aqua); color: var(--night); }
@@ -160,7 +160,7 @@ mark { background: var(--aqua); color: var(--night); padding: 0 5px; border-radi
 .truth { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .truth button { padding: 20px; font-size: 1.2rem; }
 
-/* Список слов */
+/* Word list */
 .words { width: 100%; display: grid; gap: 10px; }
 .word { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px 16px 10px 10px; background: var(--deep); border-radius: var(--leaf-small); }
 .word .thumb { width: 112px; }
@@ -170,7 +170,7 @@ input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--aqua); }
 .word .row { gap: 6px; }
 .word .row button { padding: 9px 12px; font-size: .9rem; border-color: transparent; background: var(--storm); }
 
-/* Импорт и правка */
+/* Import and editing */
 input[type=file]:not(.hidden) { padding: 30px 20px; border: 2px dashed var(--aqua); border-radius: var(--leaf-small); cursor: pointer; }
 .table { overflow-x: auto; width: 100%; }
 table { border-collapse: collapse; font-size: .92rem; background: var(--deep); }

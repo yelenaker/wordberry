@@ -1,4 +1,4 @@
-// Логика без интерфейса: разбор файлов, угадывание колонок, интервальное повторение.
+// Logic without UI: file parsing, column guessing, spaced repetition.
 
 const FIELDS = {
   word: 'Слово',
@@ -16,7 +16,7 @@ const HEADERS = {
   definition: /^(definition|определение|объяснение)$/i,
 };
 
-// Заголовки Excel из Language Reactor: «Translation» там — перевод реплики, а перевод слова лежит в «Word definition».
+// Language Reactor Excel headers: "Translation" is the subtitle's translation, the word's own is in "Word definition".
 const REACTOR = { Lemma: 'word', Word: 'form', 'Word definition': 'translation', Subtitle: 'example', Translation: 'exampleTr', 'Part of speech': 'pos', 'Video title': 'scene' };
 
 const clean = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -40,7 +40,7 @@ function splitDelimited(text, delim) {
   return rows;
 }
 
-// Текст из CSV/TSV, списка «word - перевод» или таблицы ChatGPT превращает в строки и колонки.
+// Turns CSV/TSV text, a "word - translation" list or a ChatGPT table into rows and columns.
 function parseText(text, isFile = false) {
   text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/^\s*```.*$/gm, '');
   const lines = text.split('\n').filter((l) => l.trim());
@@ -66,7 +66,7 @@ function tidyRows(rows) {
   return rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
 }
 
-// Возвращает { header, fields }: есть ли строка заголовков и что лежит в каждой колонке.
+// Returns { header, fields }: whether there is a header row and what each column holds.
 function guessColumns(rows) {
   if (!rows.length) return { header: false, fields: [] };
   const byName = rows[0].map((c) => Object.keys(HEADERS).find((f) => HEADERS[f].test(c.replace(/_/g, ' '))) || '');
@@ -87,7 +87,7 @@ function guessColumns(rows) {
   });
   const out = rows[0].map(() => '');
   const assign = (list, short, long) => {
-    // Колонки вроде «Word» или «en», одинаковые во всех строках, словами не считаем.
+    // Columns with the same value in every row, such as "Word" or "en", do not hold words.
     const useful = list.filter((c) => rows.length < 3 || c.distinct > 0.5).sort((a, b) => a.words - b.words || a.i - b.i);
     if (!useful.length) return;
     out[useful[0].i] = short;
@@ -102,19 +102,19 @@ function guessColumns(rows) {
 const POS = { NOUN: 'noun', VERB: 'verb', ADJ: 'adjective', ADV: 'adverb' };
 const toPos = (tag) => POS[(tag || '').toUpperCase()] || '';
 
-// Excel из Language Reactor превращает в карточки. Для других таблиц возвращает null.
+// Turns a Language Reactor Excel file into cards. Returns null for other tables.
 function reactorTable(rows) {
   if (rows[0]?.[0] !== 'Item key') return null;
   return rows.slice(1).map((r) => {
     const c = {};
     rows[0].forEach((title, i) => { if (REACTOR[title]) c[REACTOR[title]] = r[i]; });
-    // У сохранённых целиком реплик слова нет, учим саму реплику.
+    // Subtitles saved whole have no word, so the subtitle itself is the card.
     if (!c.word) Object.assign(c, { word: c.form || c.example, translation: c.translation || c.exampleTr, example: c.form ? c.example : '', exampleTr: c.form ? c.exampleTr : '' });
     return { ...c, pos: toPos(c.pos), show: (c.scene || '').split(/ E\d+ /)[0] };
   }).filter((c) => c.word);
 }
 
-// JSON из Language Reactor: кроме слов в нём есть кадры серии и звук реплики.
+// Language Reactor JSON: besides words it holds frames and the audio of each line.
 function parseReactor(text) {
   text = text.replace(/^\uFEFF/, '').trim();
   let items;
@@ -151,7 +151,7 @@ function parseReactor(text) {
   }).filter(Boolean);
 }
 
-// Общая часть родственных слов: unification -> unif, resemble -> resembl
+// The shared part of related words: unification -> unif, resemble -> resembl
 function stem(word) {
   const s = word.replace(/(ization|ication|ation|ition|ize|ise|ify|ment|ness|ance|ence|able|ible|ing|ful|less|ous|ive|ity|al|ly|ed|er|or|ion|y|e)$/, '');
   return s.length >= 4 ? s : word;
@@ -166,7 +166,7 @@ const FAMILY = {
 const TAGS = { noun: 'n', verb: 'v', adjective: 'adj', adverb: 'adv' };
 const freq = (w) => Number(w.tags?.find((t) => t.startsWith('f:'))?.slice(2) || 0);
 
-// Из ответа Datamuse выбирает однокоренные слова: до двух на каждую часть речи.
+// Picks the word family from a Datamuse response: up to two words per part of speech.
 function pickFamily(word, found) {
   const root = stem(word);
   const list = found.filter((w) => /^[a-z]+$/.test(w.word) && w.word !== word && w.word.startsWith(root) && freq(w) >= 0.05).sort((a, b) => freq(b) - freq(a));
@@ -174,7 +174,7 @@ function pickFamily(word, found) {
   const out = [];
   for (const [pos, suffix] of Object.entries(FAMILY)) {
     const fits = list.filter((w) => w.tags.includes(TAGS[pos]) && suffix.test(w.word.slice(root.length))
-      && !(root === word && root.length < 5 && /(er|ic)$/.test(w.word)) // limb и limber не родственники
+      && !(root === word && root.length < 5 && /(er|ic)$/.test(w.word)) // limb and limber are not related
       && !(pos === 'noun' && /y$/.test(w.word) && w.tags.includes('adj'))
       && !(/[^su]s$/.test(w.word)) && !(/is(e|ed|ing|ation)$/.test(w.word) && words.has(w.word.replace(/is(e|ed|ing|ation)$/, 'iz$1'))) && !out.some((o) => o.word === w.word));
     out.push(...fits.slice(0, 2).map((w) => ({ word: w.word, pos })));
@@ -185,7 +185,7 @@ function pickFamily(word, found) {
 const PARTICLE = /^\S+ (up|down|out|in|off|on|away|over|into|through|around|back|after|along|by)$/;
 const pickPhrasal = (found) => found.filter((w) => w.tags?.includes('v') && PARTICLE.test(w.word)).sort((a, b) => freq(b) - freq(a)).slice(0, 5).map((w) => w.word);
 
-// Записи носителей из Викисловаря. Акцент виден по имени файла или по диктору, если он известен.
+// Native recordings from Wiktionary. The accent comes from the file name, or from the speaker if known.
 function pickSounds(files) {
   const human = files.filter((f) => /^File:(en-|LL-Q1860)/i.test(f) && /\.(ogg|oga|wav|mp3|flac)$/i.test(f));
   const uk = human.find((f) => /^File:en-(uk|gb)-|\)-Vealhurl-/i.test(f));
@@ -221,7 +221,7 @@ function decodeText(buffer) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(b);
   } catch {
-    return new TextDecoder('windows-1251').decode(b); // так сохраняет CSV русский Excel
+    return new TextDecoder('windows-1251').decode(b); // Russian Excel saves CSV this way
   }
 }
 
@@ -234,7 +234,7 @@ async function parseFile(buffer) {
   const names = Object.keys(files);
   const csv = names.find((n) => /\.(csv|tsv)$/i.test(n));
   if (csv) return parseText(decodeText(await files[csv]()), true);
-  // shortcut: читается только первый лист, добавить выбор листа, если понадобятся остальные
+  // shortcut: only the first sheet is read, add a sheet picker if others are needed
   const sheet = names.filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()[0];
   if (!sheet) throw new Error('В файле нет ни таблицы Excel, ни CSV.');
   const xml = async (n) => new DOMParser().parseFromString(decodeText(await files[n]()), 'application/xml');
@@ -253,7 +253,7 @@ async function parseFile(buffer) {
   }));
 }
 
-// Интервал в днях для каждой оценки. 0 — показать ещё раз в этом же занятии.
+// Interval in days for each grade. 0 means show again in the same session.
 function intervals({ ivl = 0, ease = 2.5 }) {
   if (!ivl) return { again: 0, hard: 1, good: 2, easy: 4 };
   const hard = Math.max(ivl + 1, Math.round(ivl * 1.2));

@@ -1,10 +1,10 @@
-// Запуск: node core.test.js
+// Run: node core.test.js
 const assert = require('node:assert');
 const { parseText, guessColumns, intervals, review, normalize, decodeText, parseReactor, reactorTable, pickFamily, pickPhrasal, pickSounds } = require('./core.js');
 
 const fieldsOf = (text, isFile) => guessColumns(parseText(text, isFile)).fields;
 
-// Списки и таблицы
+// Lists and tables
 assert.deepEqual(parseText('stubborn - упрямый\ngive up — сдаваться'), [['stubborn', 'упрямый'], ['give up', 'сдаваться']]);
 assert.deepEqual(parseText('stubborn\nsquirrel'), [['stubborn'], ['squirrel']]);
 assert.deepEqual(parseText('twig\nstubborn\nsquirrel - белка'), [['twig', ''], ['stubborn', ''], ['squirrel', 'белка']]);
@@ -12,7 +12,7 @@ assert.deepEqual(parseText('```\n| word | translation |\n|---|---|\n| wrap up | 
 assert.deepEqual(parseText('a,"x, ""y""\nz"\nb,c', true), [['a', 'x, "y" z'], ['b', 'c']]);
 assert.deepEqual(parseText('word;перевод\r\n"a;b";в\r\n', true), [['word', 'перевод'], ['a;b', 'в']]);
 
-// Угадывание колонок
+// Column guessing
 assert.deepEqual(guessColumns([['Word', 'Translation', 'Example', 'Example translation']]),
   { header: true, fields: ['word', 'translation', 'example', 'exampleTr'] });
 const lr = [
@@ -48,7 +48,7 @@ assert.deepEqual([card.word, card.form, card.pos, card.translation, card.example
 assert.equal(parseReactor(JSON.stringify({ word: { text: 'hatch' }, context: null }))[0].word, 'hatch');
 assert.throws(() => parseReactor('[oops'), /JSON/);
 
-// Родственные слова и фразовые глаголы
+// Word family and phrasal verbs
 const w = (word, tags, f) => ({ word, tags: [...tags.split(' '), 'f:' + f] });
 assert.deepEqual(pickFamily('unification', [w('unify', 'v', 1), w('uniform', 'n adj', 9), w('unified', 'adj', 3), w('unifications', 'n', 1), w('unification', 'n', 4)]),
   [{ word: 'unify', pos: 'verb' }, { word: 'unified', pos: 'adjective' }]);
@@ -60,10 +60,10 @@ assert.deepEqual(pickFamily('limb', [w('limber', 'n adj', 1), w('limbic', 'adj',
 assert.deepEqual(pickSounds(['File:Hatch.jpg', 'File:En-au-hatch.ogg', 'File:LL-Q1860 (eng)-Vealhurl-hatch.wav', 'File:en-us-hatch.ogg', 'File:De-hatch.ogg']),
   { uk: 'File:LL-Q1860 (eng)-Vealhurl-hatch.wav', us: 'File:en-us-hatch.ogg', any: 'File:En-au-hatch.ogg' });
 
-// Кодировка русского Excel
+// Russian Excel encoding
 assert.equal(decodeText(new Uint8Array([0xe4, 0xe0]).buffer), 'да');
 
-// Повторение
+// Review schedule
 const now = new Date(2026, 11, 22, 23, 30);
 assert.deepEqual(review({}, 'good', now), { ivl: 2, ease: 2.5, due: new Date(2026, 11, 24).getTime() });
 assert.equal(review({ ivl: 10, ease: 2.5 }, 'good', now).ivl, 25);
@@ -76,4 +76,4 @@ for (const ivl of [0, 1, 2, 7, 100]) {
 
 assert.equal(normalize('To Give  up!'), 'give up');
 assert.equal(normalize('don’t'), "don't");
-console.log('Все проверки прошли');
+console.log('All checks passed');

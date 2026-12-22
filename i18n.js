@@ -1,4 +1,4 @@
-// Язык сайта. Ключ перевода — русская надпись, {} — место для значения.
+// Interface language. The key is the Russian text, {} marks a value.
 const EN = {
   'Не удалось сохранить: в браузере закончилось место.': 'Couldn’t save: the browser is out of storage.',
   'Что-то сломалось. Обнови страницу.': 'Something broke. Reload the page.',
@@ -176,12 +176,12 @@ const EN = {
   'Не получилось войти. Разреши всплывающее окно и попробуй ещё раз.': 'Couldn’t sign in. Allow the pop-up window and try again.',
   'Нет связи с облаком. Слова сохраняются в этом браузере и отправятся позже.': 'Can’t reach the cloud. Words are saved in this browser and will sync later.',
   'Не удалось сохранить в облако. Слова целы в этом браузере, попробую позже.': 'Couldn’t save to the cloud. Your words are safe in this browser and will sync later.',
-  // Сообщения из core.js
+  // Messages from core.js
   'Файл повреждён или это не Excel (.xlsx).': 'The file is damaged or isn’t Excel (.xlsx).',
   'Это старый формат .xls. Открой файл в Excel и сохрани как .xlsx или CSV.': 'This is the old .xls format. Open it in Excel and save as .xlsx or CSV.',
   'В файле нет ни таблицы Excel, ни CSV.': 'The file has no Excel sheet or CSV inside.',
   'Не получилось прочитать JSON. Скачай файл из Language Reactor ещё раз.': 'Couldn’t read the JSON. Export it from Language Reactor again.',
-  // Шапка и подвал
+  // Header and footer
   'Сделано': 'Made by',
   'Сохранить копию': 'Download backup',
   'Как показывать значения слов': 'How to show word meanings',

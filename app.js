@@ -1,10 +1,10 @@
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
 const NEW_PER_SESSION = 10;
-const DONE = 3; // увеличить, когда словарь начнёт добавлять новые поля: старые карточки дополнятся
+const DONE = 3; // raise this when enrichment starts adding new fields, so older cards get filled in too
 
-// ---------- Хранилище (IndexedDB: в localStorage кадры и звук не поместятся) ----------
-// shortcut: все карточки держим в памяти, перейти на выборку из базы, если их станет больше пары тысяч
+// ---------- Storage (IndexedDB, because frames and audio do not fit in localStorage) ----------
+// shortcut: all cards are kept in memory, switch to database queries past a couple of thousand
 const cards = new Map();
 let db;
 
@@ -32,13 +32,13 @@ async function save(...list) {
   pushSoon();
 }
 async function remove(...list) {
-  // Отметка об удалении нужна, чтобы слово исчезло и на других устройствах.
+  // The deletion mark makes the word disappear on other devices too.
   await write((store) => list.forEach((c) => store.put({ id: c.id, deleted: true, dirty: true, updated: Date.now() })));
   list.forEach((c) => cards.delete(c.id));
   pushSoon();
 }
 
-// ---------- Мелочи ----------
+// ---------- Helpers ----------
 function h(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
   for (const [k, v] of Object.entries(props)) if (k.startsWith('aria-')) el.setAttribute(k, v);
@@ -62,7 +62,7 @@ function toast(text) {
 }
 addEventListener('unhandledrejection', (e) => toast(e.reason?.message || t`Что-то сломалось. Обнови страницу.`));
 
-// Своё окно вместо prompt и confirm. С value спрашивает текст, без него просит подтвердить. Отмена даёт null.
+// Replaces prompt and confirm. With value it asks for text, without it asks to confirm. Cancel gives null.
 function ask(title, action, value) {
   return new Promise((done) => {
     const field = value === undefined ? null : h('input', { value, 'aria-label': title });
@@ -72,7 +72,7 @@ function ask(title, action, value) {
       h('p', {}, title), field,
       h('div', { className: 'row' }, h('button', { className: 'primary' }, action), h('button', { type: 'button', onclick: () => dialog.close() }, t`Отмена`))));
     const closed = () => {
-      if (dialog.open) return; // запоздалое событие от предыдущего окна
+      if (dialog.open) return; // late event from the previous dialog
       dialog.removeEventListener('close', closed);
       done(answer);
     };
@@ -88,7 +88,7 @@ function plural(n, one, few, many) {
 }
 const wordsCount = (n) => plural(n, t`слово`, t`слова`, t`слов`);
 const daysCount = (n) => plural(n, t`день`, t`дня`, t`дней`);
-// Слово живёт в своём сете (set) и может входить в составленные (sets)
+// A word lives in its own set (set) and can also belong to custom ones (sets)
 const inSet = (set) => [...cards.values()].filter((c) => !set || c.set === set || c.sets?.includes(set));
 const setNames = () => [...new Set(inSet().flatMap((c) => [c.set, ...(c.sets || [])]))].sort((a, b) => a.localeCompare(b, 'ru'));
 const pic = (c) => c?.image || c?.frames?.[0] || '';
@@ -101,7 +101,7 @@ function sessionCards(set) {
   return shuffle([...due.filter((c) => c.due), ...due.filter((c) => !c.due).slice(0, NEW_PER_SESSION)]);
 }
 
-// Делит пример на части вокруг слова: [до, слово, после]
+// Splits an example around the word: [before, word, after]
 function splitExample(text, card) {
   for (const w of [card.form, card.word].filter(Boolean)) {
     const m = text.match(new RegExp(`(?<![a-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`, 'i'));
@@ -119,9 +119,9 @@ function highlighted(text, card) {
   return p ? [p[0], h('mark', {}, p[1]), p[2]] : [text];
 }
 
-// ---------- Произношение ----------
+// ---------- Pronunciation ----------
 const player = new Audio();
-// 'en' — учим по английскому определению, 'ru' — по переводу
+// 'en' shows the English definition, 'ru' shows the translation
 let lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ru';
 let accent = localStorage.getItem('accent') === 'us' ? 'us' : 'uk';
 
@@ -140,7 +140,7 @@ function playUrl(url, fallback) {
   player.src = url;
   player.play().catch((e) => { if (e.name !== 'AbortError') fallback?.(); });
 }
-// Без явного выбора акцента живой голос важнее: берём любую запись носителя, и только потом синтез
+// If no accent was asked for, a real voice matters more: use any native recording before synthesis
 function playWord(card, acc) {
   player.pause();
   const own = (a) => (a === 'uk' ? card.audioUk : card.audioUs);
@@ -161,7 +161,7 @@ function soundButtons(card) {
   ];
 }
 
-// ---------- Бесплатные словари ----------
+// ---------- Free dictionaries ----------
 class Limit extends Error {}
 
 async function getJson(url, tries = 3) {
@@ -208,7 +208,7 @@ async function addTranslation(card) {
   card.translation ||= (machine?.translation || j.responseData.translatedText || '').toLowerCase();
 }
 
-// Живые записи берём сразу на 16 слов: Викисловарь строго ограничивает число запросов
+// Recordings are fetched for 16 words at once: Wiktionary has a strict request limit
 async function addSounds(list) {
   const pages = {};
   let more = {};
@@ -234,7 +234,7 @@ async function addSounds(list) {
   }
 }
 
-// Однокоренные слова и фразовые глаголы
+// Word family and phrasal verbs
 async function addFamily(card) {
   const word = card.word.toLowerCase();
   if (!/^[a-z]+$/.test(word)) return;
@@ -255,11 +255,11 @@ async function pexels(query, count) {
 const wiki = (site, params) => getJson(`https://${site}/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', origin: '*', ...params }));
 
 async function addImage(card) {
-  if (card.image || (card.frames?.length && !pexelsKey())) return; // кадр из серии точнее случайной статьи
+  if (card.image || (card.frames?.length && !pexelsKey())) return; // a frame from the show fits better than a random article
   if (pexelsKey()) return void (card.image ||= (await pexels(card.word, 1))[0] || '');
   const j = await wiki('en.wikipedia.org', { titles: card.word, prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: 500 });
   const page = Object.values(j?.query?.pages || {})[0];
-  // Статьи про альбомы, фильмы и людей с таким же названием только запутают.
+  // Articles about albums, films and people with the same name would only confuse.
   if (page?.thumbnail && !/album|song|single|film|series|band|novel|game|company|surname|name|musician|singer|ship|village|town/i.test(page.description || '')) {
     card.image ||= page.thumbnail.source;
   }
@@ -288,7 +288,7 @@ async function enrich(set) {
         if (cards.has(card.id)) await save(card);
         document.getElementById('w-' + card.id)?.replaceWith(wordRow(card));
       }
-      await new Promise((r) => setTimeout(r, 700)); // словарь разрешает 450 запросов за 5 минут
+      await new Promise((r) => setTimeout(r, 700)); // the dictionary allows 450 requests per 5 minutes
     }
     enriching = '';
     if (location.hash === link('set', set)) route();
@@ -300,7 +300,7 @@ async function enrich(set) {
   }
 }
 
-// ---------- Экраны ----------
+// ---------- Screens ----------
 function show(...nodes) { app.replaceChildren(...nodes.filter(Boolean)); }
 
 function frame(card, en, ru, turned) {
@@ -345,14 +345,14 @@ function homeView() {
       h('button', { className: 'link', onclick: setPexels }, t`Фото Pexels`), h('span', { className: 'muted small' }, pexelsKey() ? t` подключены` : t` не подключены: фото подбираются только к простым словам`)));
 }
 
-// Открывает готовое ежедневное событие, остаётся нажать «Сохранить»
+// Opens a ready-made daily event, the user only has to press Save
 function reminderUrl() {
   const day = new Date(Date.now() + 864e5).toLocaleDateString('sv').replace(/-/g, '');
   const site = location.protocol.startsWith('http') ? location.origin + location.pathname : '';
   return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: t`Английский: повторить слова`, details: site, dates: `${day}T190000/${day}T191500`, recur: 'RRULE:FREQ=DAILY' });
 }
 
-// Веер из ближайших карточек
+// A fan of the next cards
 const deck = (list) => h('div', { className: 'deck', 'aria-hidden': 'true' }, list.map((c) => h('div', {}, pic(c) && h('img', { src: pic(c), alt: '' }), h('span', {}, c.word))));
 
 async function setPexels() {
@@ -419,7 +419,7 @@ function setView(set) {
         location.hash = link('set', name);
       } }, t`Переименовать сет`),
       h('button', { className: 'link danger', onclick: async () => {
-        // Слова, которые есть и в других сетах, остаются там.
+        // Words that also belong to other sets stay there.
         const only = list.filter((c) => c.set === set && !c.sets?.length), shared = list.filter((c) => !only.includes(c));
         if (!await ask(t`Удалить сет «${set}»? ${only.length ? t`Вместе с ним удалится ${wordsCount(only.length)}, вернуть можно будет только из копии.` : t`Слова останутся в других сетах.`}`, t`Удалить`)) return;
         shared.forEach((c) => {
@@ -433,7 +433,7 @@ function setView(set) {
       } }, t`Удалить сет`))));
 }
 
-// ---------- Свой сет из уже добавленных слов ----------
+// ---------- Custom set from existing words ----------
 function composeView() {
   const chosen = new Set();
   const name = h('input', { placeholder: t`Например, Самые трудные`, maxLength: 80 });
@@ -464,7 +464,7 @@ function composeView() {
     h('div', { className: 'grades wide' }, button)));
 }
 
-// ---------- Импорт ----------
+// ---------- Import ----------
 const PROMPT = `Составь таблицу для изучения английских слов. Ответь только таблицей в блоке кода, разделитель колонок |, первая строка ровно такая:
 word | translation | definition | example | example translation
 translation: перевод на русский. definition: простое объяснение на английском. example: живой пример из разговорной речи с этим словом. example translation: перевод примера на русский.
@@ -568,7 +568,7 @@ function importView(set = '') {
     preview));
 }
 
-// ---------- Правка карточки ----------
+// ---------- Card editor ----------
 async function shrink(blob) {
   let bitmap;
   try { bitmap = await createImageBitmap(blob); } catch { throw new Error(t`Это не похоже на картинку. Подойдёт JPG, PNG или WebP.`); }
@@ -626,13 +626,13 @@ function editCard(card) {
     e.preventDefault();
     const word = clean(inputs.word.value);
     if (!word) return inputs.word.focus();
-    // Со старым словом ушли его произношение, часть речи и форма: найдём заново.
+    // The old word's pronunciation, part of speech and form no longer apply: look them up again.
     if (word !== card.word) Object.assign(card, { audioUk: '', audioUs: '', audioAny: '', ipaUk: '', ipaUs: '', pos: '', alsoPos: [], form: '', more: [], family: [], phrasal: [], done: 0 });
     for (const k in inputs) card[k] = clean(inputs[k].value);
     card.image = image;
     await save(card);
     dialog.close();
-    if (!study) route(); // во время занятия не сбиваем карточку
+    if (!study) route(); // keep the current card during a study session
     enrich(card.set);
   } },
     h('h2', { className: 'wide' }, isNew ? t`Новая карточка` : t`Изменить карточку`),
@@ -655,7 +655,7 @@ function editCard(card) {
   dialog.showModal();
 }
 
-// ---------- Копия ----------
+// ---------- Backup ----------
 document.getElementById('backup').onclick = () => {
   if (!cards.size) return toast(t`Пока нечего сохранять.`);
   const url = URL.createObjectURL(new Blob([JSON.stringify({ flashcards: 1, cards: [...cards.values()] })], { type: 'application/json' }));
@@ -666,7 +666,7 @@ document.getElementById('restore').onchange = async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   let list;
-  try { list = JSON.parse(await file.text()); } catch { /* ниже общее сообщение */ }
+  try { list = JSON.parse(await file.text()); } catch { /* the shared message below covers this */ }
   if (!list?.flashcards || !Array.isArray(list.cards) || !list.cards.every((c) => ['id', 'word', 'set'].every((k) => typeof c?.[k] === 'string'))) {
     return toast(t`Это не копия с этого сайта. Слова из Language Reactor загружай через «Добавить слова».`);
   }
@@ -676,7 +676,7 @@ document.getElementById('restore').onchange = async (e) => {
   route();
 };
 
-// ---------- Язык значений ----------
+// ---------- Meaning language ----------
 const langButton = document.getElementById('lang');
 function drawLang() { [...langButton.children].forEach((el) => el.toggleAttribute('data-on', el.dataset.lang === lang)); }
 langButton.onclick = () => {
@@ -687,7 +687,7 @@ langButton.onclick = () => {
 };
 drawLang();
 
-// ---------- Навигация ----------
+// ---------- Navigation ----------
 function route() {
   const [, page, arg] = location.hash.split('/').map(decodeURIComponent);
   study = null;

@@ -1,5 +1,5 @@
-// Вход через Google и синхронизация карточек между устройствами (Firebase: Auth + Firestore).
-// Карточка хранится одной строкой JSON: Firestore не индексирует кадры и звук по отдельности.
+// Google sign-in and card sync between devices (Firebase: Auth + Firestore).
+// Each card is stored as one JSON string, so Firestore does not index frames and audio separately.
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
 let cloud = null; // { fs, db, uid }
 let syncing = null, pushTimer;
@@ -22,8 +22,8 @@ function drawAccount(who, signIn, signOut) {
   } : signIn;
 }
 
-// У каждого аккаунта своя база в браузере, чтобы слова двух людей не смешались.
-// Первый вошедший забирает слова, добавленные до входа. true: база сменилась, страница перезагружается.
+// Each account has its own database in the browser, so two people's words never mix.
+// The first account to sign in keeps the words added before it. true: the database changed and the page reloads.
 function switchDb(uid) {
   const owner = localStorage.getItem('owner') || uid;
   localStorage.setItem('owner', owner);
@@ -60,7 +60,7 @@ function pushSoon() {
 addEventListener('online', pushSoon);
 document.addEventListener('visibilitychange', () => cloud && syncNow());
 
-// Два запуска подряд не должны мешать друг другу
+// Two runs in a row must not interfere with each other
 function syncNow() {
   syncing = (syncing || Promise.resolve()).then(sync).catch(() => toast(t`Не удалось сохранить в облако. Слова целы в этом браузере, попробую позже.`));
   return syncing;
@@ -72,7 +72,7 @@ async function sync() {
   const all = fs.collection(remote, 'users', uid, 'cards');
   const seenKey = 'synced-' + uid;
 
-  // 1. Забираем то, что изменилось на других устройствах
+  // 1. Pull what changed on other devices
   const seen = Number(localStorage.getItem(seenKey)) || 0;
   const news = await fs.getDocs(fs.query(all, fs.where('synced', '>', fs.Timestamp.fromMillis(seen))));
   const local = new Map((await request(db.transaction('cards').objectStore('cards').getAll())).map((c) => [c.id, c]));
@@ -87,13 +87,13 @@ async function sync() {
     await write((store) => fresh.forEach((c) => store.put(c)));
     for (const c of fresh) {
       if (c.deleted) cards.delete(c.id);
-      // Объект карточки остаётся тем же: на него ссылается открытое занятие
+      // Keep the same card object: an open study session refers to it
       else cards.set(c.id, Object.assign(cards.get(c.id) || {}, c, { dirty: false }));
     }
     if (!study && !dialog.open && !/^#\/(import|match|truth|compose)/.test(location.hash)) route();
   }
 
-  // 2. Отправляем своё. Пачки небольшие: в карточках кадры и звук, а у запроса предел 10 МБ
+  // 2. Push local changes. Batches are small: cards hold frames and audio, and a request is limited to 10 MB
   const dirty = (await request(db.transaction('cards').objectStore('cards').getAll())).filter((c) => c.dirty);
   for (let i = 0; i < dirty.length; i += 20) {
     const part = dirty.slice(i, i + 20), batch = fs.writeBatch(remote);

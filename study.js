@@ -1,7 +1,7 @@
-// Занятие, упражнения и игры.
+// Study sessions, exercises and games.
 
 const TASKS = { cards: t`Карточки`, choice: t`Выбрать значение`, listen: t`На слух`, build: t`Собрать из букв`, type: t`Написать` };
-const NEW_WORD_PLAN = ['cards', 'choice', 'build', 'type']; // круги для нового слова
+const NEW_WORD_PLAN = ['cards', 'choice', 'build', 'type']; // rounds for a new word
 const RETRY_PLAN = ['cards', 'choice', 'type'];
 
 let study = null;
@@ -36,7 +36,7 @@ function nextCard() {
   }
   const card = queue[0], plan = plans.get(card);
   let task = plan.tasks[plan.step], options = null;
-  // Длинную фразу из букв собирать мучительно, а без перевода спрашивать нечего.
+  // Spelling out a long phrase is painful, and without a meaning there is nothing to ask.
   if (task === 'build' && (card.word.length > 14 || !meaning(card))) task = 'type';
   if (task === 'type' && !meaning(card)) task = 'cards';
   if (task === 'choice' || task === 'listen') {
@@ -44,7 +44,7 @@ function nextCard() {
     if (meaning(card) && others.length) options = shuffle([meaning(card), ...others.slice(0, 3)]);
     else task = 'cards';
   }
-  const intro = mode === 'mix' && task === 'cards'; // при знакомстве сразу показываем всё
+  const intro = mode === 'mix' && task === 'cards'; // show everything at once when introducing a word
   Object.assign(study, { card, task, options, intro, revealed: intro, correct: null, picked: null, built: [], mistakes: 0,
     letters: shuffle([...card.word.replace(/\s/g, '')]).map((ch) => ({ ch, used: false })) });
   drawStudy();
@@ -59,7 +59,7 @@ function reveal(correct = null, picked = null) {
 
 const lastStep = () => { const p = study.plans.get(study.card); return p.step >= p.tasks.length - 1; };
 
-// Слово прошло круг и вернётся через несколько других
+// The word finished a round and comes back after a few others
 function nextStep() {
   const { card, queue, plans } = study;
   plans.get(card).step++;
@@ -83,7 +83,7 @@ async function grade(g) {
 const RU_POS = { noun: t`существительное`, verb: t`глагол`, adjective: t`прилагательное`, adverb: t`наречие`, interjection: t`междометие`, preposition: t`предлог`, pronoun: t`местоимение`, conjunction: t`союз` };
 const posText = (pos) => (uiLang === 'ru' && RU_POS[pos] ? `${pos} (${RU_POS[pos]})` : pos);
 
-// Нажатие на слово открывает новую карточку с ним
+// Clicking a word opens a new card for it
 function related(title, words, card) {
   return h('div', {}, h('p', { className: 'muted small' }, t`${title}. Нажми, чтобы добавить в сет`),
     h('div', { className: 'chips', lang: 'en' }, words.map(({ word, pos }) => h('button', {
@@ -130,7 +130,7 @@ function buildBoard(card) {
       if (l.ch !== target[built.length]) {
         study.mistakes++;
         e.currentTarget.classList.remove('shake');
-        void e.currentTarget.offsetWidth; // перезапускает анимацию
+        void e.currentTarget.offsetWidth; // restarts the animation
         return e.currentTarget.classList.add('shake');
       }
       l.used = true;
@@ -211,8 +211,8 @@ addEventListener('keydown', (e) => {
   }
 });
 
-// ---------- Игры ----------
-// Игры только тренируют: на расписание повторений они не влияют.
+// ---------- Games ----------
+// Games are practice only: they do not affect the review schedule.
 const canPlay = (set) => new Set(translated(inSet(set)).map((c) => meaning(c))).size >= 4;
 
 function gameEnd(title, text, set, again) {
