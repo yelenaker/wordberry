@@ -3,7 +3,6 @@
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
 let cloud = null; // { fs, db, uid }
 let syncing = null, pushTimer;
-let sharedKey = { gemini: '', friends: [] }; // the Gemini key from the cloud: own or shared by a friend
 
 const account = document.getElementById('account');
 account.onclick = () => toast(location.protocol.startsWith('http') ? t`Вход ещё не подключён: сайту нужен твой проект Firebase.` : t`Войти можно только на сайте в интернете, а не в файле на компьютере.`);
@@ -42,36 +41,20 @@ async function startSync() {
     const fb = initializeApp(FIREBASE), user = auth.getAuth(fb);
     auth.onAuthStateChanged(user, (who) => {
       if (who && switchDb(who.uid)) return;
-      cloud = who && { fs, db: fs.getFirestore(fb), uid: who.uid, email: who.email };
-      sharedKey = { gemini: '', friends: [] };
+      cloud = who && { fs, db: fs.getFirestore(fb), uid: who.uid, token: () => who.getIdToken() };
       drawAccount(who, () => auth.signInWithPopup(user, new auth.GoogleAuthProvider()).catch((e) => {
         if (!/popup-closed|cancelled/.test(e.code)) toast(t`Не получилось войти. Разреши всплывающее окно и попробуй ещё раз.`);
       }), () => auth.signOut(user));
-      if (who) { syncNow(); loadKey(); }
+      if (who) { syncNow(); aiDenied = photosOff = false; document.getElementById('story')?.replaceWith(storyCard()); }
     });
   } catch {
     toast(t`Нет связи с облаком. Слова сохраняются в этом браузере и отправятся позже.`);
   }
 }
 
-// shared/{uid} holds the owner's key and the emails that may read it, see firestore.rules
-async function loadKey() {
-  const { fs, db: remote, uid, email } = cloud;
-  try {
-    const own = await fs.getDoc(fs.doc(remote, 'shared', uid));
-    const found = own.exists() ? own : (await fs.getDocs(fs.query(fs.collection(remote, 'shared'), fs.where('friends', 'array-contains', email), fs.limit(1)))).docs[0];
-    if (!found || cloud?.uid !== uid) return;
-    sharedKey = { gemini: found.data().gemini, friends: own.exists() ? found.data().friends : [] };
-    document.getElementById('story')?.replaceWith(storyCard());
-  } catch { /* without a shared key the site works as before */ }
-}
-async function shareKey(gemini, friends) {
-  const { fs, db: remote, uid } = cloud, ref = fs.doc(remote, 'shared', uid);
-  try {
-    await (gemini ? fs.setDoc(ref, { gemini, friends }) : fs.deleteDoc(ref));
-    sharedKey = { gemini, friends };
-    toast(friends.length && gemini ? t`Готово. Друзьям ключ придёт, когда они войдут через Google.` : t`Готово.`);
-  } catch { toast(t`Ключ сохранён только в этом браузере: облако его не приняло.`); }
+// The web app that holds the site's keys. No Content-Type header: Apps Script cannot answer the browser's preflight request
+async function askKeys(data) {
+  return (await fetch(KEYS_URL, { method: 'POST', body: JSON.stringify({ token: await cloud.token(), ...data }) })).json();
 }
 
 function pushSoon() {

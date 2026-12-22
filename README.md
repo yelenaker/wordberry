@@ -58,7 +58,7 @@ Wordberry is written in plain JavaScript, with no framework, no build step and n
 | Review schedule | A simplified SM-2 algorithm |
 | Word data | Free Dictionary API, Wiktionary, Datamuse and MyMemory |
 | Photos and GIFs | Wikipedia and Wikimedia Commons, plus optional Pexels and GIPHY |
-| Daily text | Gemini API with the user's own free key, which can be shared with chosen friends |
+| Daily text | Gemini API through a small [Google Apps Script](server/keys.gs) that hides the keys and answers only invited accounts |
 | Shared sets | Compressed into the link itself, so no server is involved |
 | Offline mode | A service worker that always tries the network first |
 
@@ -81,6 +81,7 @@ sync.js             Google sign-in and sync
 i18n.js             English interface
 firebase-config.js  public Firebase settings
 firestore.rules     database access rules
+server/keys.gs      keeps the Gemini and Pexels keys secret
 ```
 
 </details>

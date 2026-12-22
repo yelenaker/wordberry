@@ -249,7 +249,18 @@ async function addFamily(card) {
 }
 
 const pexelsKey = () => localStorage.getItem('pexels') || '';
+let photosOff = false; // the site's Pexels key is missing or not open to this account
+const hasPexels = () => !!pexelsKey() || !!(KEYS_URL && cloud && !photosOff);
+// null: Pexels is not available, look elsewhere
 async function pexels(query, count, page = 1) {
+  if (!hasPexels()) return null;
+  if (!pexelsKey()) {
+    let answer;
+    try { answer = await askKeys({ photos: { query, per_page: count, page } }); } catch { throw new Limit(t`Нет связи с Pexels. Проверь интернет.`); }
+    if (answer.error === 'limit') throw new Limit(t`Pexels просит подождать. Попробуй через час.`);
+    photosOff = !answer.photos;
+    return answer.photos || null;
+  }
   let r;
   try { r = await fetch('https://api.pexels.com/v1/search?' + new URLSearchParams({ query, per_page: count, page, orientation: 'landscape' }), { headers: { Authorization: pexelsKey() } }); } catch { throw new Limit(t`Нет связи с Pexels. Проверь интернет.`); }
   if (r.status === 401) throw new Limit(t`Pexels не принял ключ. Нажми «Фото Pexels» внизу главной и вставь его ещё раз.`);
@@ -273,8 +284,10 @@ async function addImage(card) {
   if (card.image?.includes('upload.wikimedia.org') && EXPLICIT.test([card.word, decodeURIComponent(card.image)])) card.image = ''; // chosen before the filter existed
   if (card.gif) return;
   if (card.pos === 'verb' && giphyKey() && !card.image && !EXPLICIT.test([card.word, card.definition])) card.gif = (await giphy(photoQuery(card, card.word), 1))[0]?.id || '';
-  if (card.gif || card.image || EXPLICIT.test([card.word, card.definition]) || (card.frames?.length && !pexelsKey())) return; // a frame from the show fits better than a random article
-  if (pexelsKey()) return void (card.image ||= (await pexels(photoQuery(card, card.word), 1))[0] || '');
+  if (card.gif || card.image || EXPLICIT.test([card.word, card.definition]) || (card.frames?.length && !hasPexels())) return; // a frame from the show fits better than a random article
+  const photos = await pexels(photoQuery(card, card.word), 1);
+  if (photos) return void (card.image ||= photos[0] || '');
+  if (card.frames?.length) return;
   const page = await article(card.word) || await article(gist(card.definition));
   card.image ||= page?.src || '';
 }
@@ -294,7 +307,8 @@ const photoQuery = (card, query) => [...new Set([query, query === card.word && g
 
 // Photos for the card editor, 20 or so per page. Photos tagged as showing the thing itself come first.
 async function findPhotos(card, query, page) {
-  if (pexelsKey()) return pexels(photoQuery(card, query), 24, page + 1);
+  const photos = await pexels(photoQuery(card, query), 24, page + 1);
+  if (photos) return photos;
   const idea = query === card.word ? gist(card.definition) : '';
   const own = await article(query);
   const found = own || await article(idea);
@@ -388,7 +402,7 @@ function homeView() {
     h('div', { className: 'extras' },
       h('p', {}, h('a', { href: reminderUrl(), target: '_blank', rel: 'noreferrer' }, t`Напоминать каждый день в Google Календаре`)),
       !matchMedia('(display-mode: standalone)').matches && h('button', { className: 'link', onclick: install }, t`Установить на телефон`),
-      h('button', { className: 'link', onclick: setPexels }, t`Фото Pexels`), h('span', { className: 'muted small' }, pexelsKey() ? t` подключены` : t` не подключены: фото подбираются только к простым словам`),
+      h('button', { className: 'link', onclick: setPexels }, t`Фото Pexels`), h('span', { className: 'muted small' }, hasPexels() ? t` подключены` : t` не подключены: фото подбираются только к простым словам`),
       h('button', { className: 'link', onclick: setGiphy }, t`Гифки GIPHY`), h('span', { className: 'muted small' }, giphyKey() ? t` подключены` : t` не подключены: гифку можно вставить ссылкой`)));
 }
 
@@ -730,10 +744,10 @@ function editCard(card) {
       choices = next ? [...choices, ...found] : [...new Set([image, ...(card.frames || []), ...found].filter(Boolean))];
       more.hidden = !found.length;
       note.textContent = !found.length ? (next ? t`Больше фото не нашлось. Попробуй другое слово по-английски.` : t`Ничего не нашлось. Попробуй другое слово по-английски.`)
-        : pexelsKey() ? t`Нажми на подходящее фото. Снимки с Pexels.` : t`Нажми на подходящее фото.`;
+        : hasPexels() ? t`Нажми на подходящее фото. Снимки с Pexels.` : t`Нажми на подходящее фото.`;
       drawPhotos();
     } catch (e) {
-      note.textContent = e instanceof Limit && !pexelsKey() ? t`Поиск фото сейчас недоступен. Попробуй через минуту или вставь картинку через Ctrl+V.` : e.message;
+      note.textContent = e instanceof Limit && !hasPexels() ? t`Поиск фото сейчас недоступен. Попробуй через минуту или вставь картинку через Ctrl+V.` : e.message;
     }
     more.disabled = false;
   };

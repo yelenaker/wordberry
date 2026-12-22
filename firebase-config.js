@@ -5,3 +5,6 @@ const FIREBASE = {
   projectId: 'wordberry-3c87f',
   appId: '1:1094571404127:web:58c409d1a21a139b24e4ea',
 };
+
+// The web app from server/keys.gs, which keeps the Gemini and Pexels keys secret. Empty: everyone uses their own keys.
+const KEYS_URL = '';
