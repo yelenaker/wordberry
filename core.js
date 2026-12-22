@@ -185,6 +185,31 @@ function pickFamily(word, found) {
 const PARTICLE = /^\S+ (up|down|out|in|off|on|away|over|into|through|around|back|after|along|by)$/;
 const pickPhrasal = (found) => found.filter((w) => w.tags?.includes('v') && PARTICLE.test(w.word)).sort((a, b) => freq(b) - freq(a)).slice(0, 5).map((w) => w.word);
 
+// The part of speech with the most definitions is the usual one: windmill is a noun first, a verb second.
+function mainPos(meanings) {
+  const count = {};
+  for (const m of meanings) count[m.partOfSpeech] = (count[m.partOfSpeech] || 0) + (m.definitions?.length || 0);
+  return Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+}
+
+// A one or two word definition names the idea better than slang does: barf, "To vomit." -> vomit
+function gist(definition = '') {
+  const text = definition.toLowerCase().replace(/^\s*(to|an?|the)\s+/, '').replace(/[.;,].*$/s, '').trim();
+  return /^[a-z-]+( [a-z-]+)?$/.test(text) ? text : '';
+}
+// Photos for these words are never added automatically and such files are left out of the search
+const EXPLICIT = /sex|genital|crotch|groin|breast|boob|nipple|nud(e|ity|ist)|naked|topless|penis|vagin|vulva|pubi[cs]|buttock|\banus|lingerie|underwear|panties|bikini|erotic|porn|fetish|bondage|masturbat|orgasm|prostitut|stripper/i;
+
+// The GIF number from a copied GIPHY link
+function giphyId(text) {
+  let url;
+  try { url = new URL(text.trim()); } catch { return ''; }
+  if (!/(^|\.)giphy\.com$/.test(url.hostname)) return '';
+  const parts = url.pathname.split('/').filter(Boolean);
+  const id = /^(gifs|stickers|clips|embed)$/.test(parts[0]) ? parts[1]?.split('-').pop() : parts[0] === 'media' ? parts.at(-2) : parts[0]?.replace(/\.gif$/, '');
+  return /^[A-Za-z0-9]{8,}$/.test(id || '') ? id : '';
+}
+
 // Native recordings from Wiktionary. The accent comes from the file name, or from the speaker if known.
 function pickSounds(files) {
   const human = files.filter((f) => /^File:(en-|LL-Q1860)/i.test(f) && /\.(ogg|oga|wav|mp3|flac)$/i.test(f));
@@ -272,6 +297,23 @@ function review(card, grade, now = new Date()) {
   return { ivl, ease, due: due.getTime() };
 }
 
+// Local calendar day as a number, so that neighbouring days differ by 1
+const dayNumber = (d = new Date()) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+
+// Days studied in a row. Today still counts as open until it ends.
+function streaks(days, today = dayNumber()) {
+  const all = new Set(days);
+  let now = 0, best = 0;
+  for (let d = all.has(today) ? today : today - 1; all.has(d); d--) now++;
+  for (const d of all) {
+    if (all.has(d - 1)) continue;
+    let n = 1;
+    while (all.has(d + n)) n++;
+    best = Math.max(best, n);
+  }
+  return { now, best };
+}
+
 const normalize = (s) => s.toLowerCase().replace(/[’‘`]/g, "'").replace(/[.,!?]/g, '').replace(/^(to|a|an|the)\s+(?=\S)/, '').replace(/\s+/g, ' ').trim();
 
-if (typeof module !== 'undefined') module.exports = { parseText, guessColumns, intervals, review, normalize, decodeText, parseReactor, reactorTable, pickFamily, pickPhrasal, pickSounds };
+if (typeof module !== 'undefined') module.exports = { parseText, guessColumns, intervals, review, normalize, decodeText, parseReactor, reactorTable, pickFamily, pickPhrasal, pickSounds, mainPos, dayNumber, streaks, gist, EXPLICIT, giphyId };

@@ -19,16 +19,21 @@
 
 ## Why I made it
 
-I save new words while watching series with [Language Reactor](https://www.languagereactor.com/). I wanted to turn that export into good flashcards without typing anything by hand, so I built Wordberry. It is free and needs no installation.
+I save new words while watching series with [Language Reactor](https://www.languagereactor.com/). I wanted to turn that export into good flashcards without typing anything by hand, so I built Wordberry. It is free and works right in the browser.
 
 ## Features
 
 - **Import from anywhere.** Language Reactor (Excel and JSON), CSV, Excel, a pasted list or a ChatGPT answer.
-- **Cards that fill themselves in.** Translation, definition, transcription, part of speech, examples, word family, phrasal verbs and a photo.
+- **Cards that fill themselves in.** Translation, definition, transcription, part of speech, examples, word family, phrasal verbs and a photo that matches the meaning.
+- **GIFs for actions.** Show a verb with a GIF from a cartoon, a series or a film.
 - **Real voices.** British and American recordings by native speakers, with speech synthesis when no recording exists.
 - **Spaced repetition.** Each new word goes through four rounds, then comes back just before you would forget it.
 - **Six ways to study.** Mixed rounds, cards, multiple choice, listening, spelling and typing.
-- **Two games.** Match pairs against the clock, or play a one-minute "True or false?".
+- **Four games.** Match pairs, "True or false?", word rain and fill the gap in a line from the show.
+- **A new text after every session.** Gemini writes a short story with the words you have just studied. Each word is underlined, and you can translate the text and get it checked.
+- **Streak and statistics.** Days in a row, learned words and a review of the hardest ones.
+- **Share a set by link.** A friend opens the link and adds the words with their own progress.
+- **Works like an app.** Install it on a phone and study offline.
 - **Your progress everywhere.** Sign in with Google to sync words between devices. Without an account, everything stays in your browser.
 - **Two languages.** The interface works in English and Russian, and meanings can be shown as a Russian translation or an English definition.
 
@@ -51,7 +56,11 @@ Wordberry is written in plain JavaScript, with no framework, no build step and n
 | Privacy | [Firestore rules](firestore.rules) let each user read and write only their own cards |
 | Excel import | A small built-in `.xlsx` reader instead of a library |
 | Review schedule | A simplified SM-2 algorithm |
-| Word data | Free Dictionary API, Wiktionary, Datamuse, MyMemory and Wikipedia |
+| Word data | Free Dictionary API, Wiktionary, Datamuse and MyMemory |
+| Photos and GIFs | Wikipedia and Wikimedia Commons, plus optional Pexels and GIPHY |
+| Daily text | Gemini API with the user's own free key, which can be shared with chosen friends |
+| Shared sets | Compressed into the link itself, so no server is involved |
+| Offline mode | A service worker that always tries the network first |
 
 <details>
 <summary><b>Project structure</b></summary>
@@ -62,7 +71,12 @@ style.css           design
 core.js             import, review schedule and word logic
 core.test.js        tests for core.js
 app.js              storage, word lookup and main screens
-study.js            study sessions and games
+study.js            study sessions and the first two games
+games.js            word rain and fill the gap
+stats.js            streak and statistics
+story.js            text with recent words and its translation
+share.js            sets shared by link
+sw.js               offline mode
 sync.js             Google sign-in and sync
 i18n.js             English interface
 firebase-config.js  public Firebase settings

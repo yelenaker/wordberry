@@ -1,7 +1,7 @@
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
 const NEW_PER_SESSION = 10;
-const DONE = 3; // raise this when enrichment starts adding new fields, so older cards get filled in too
+const DONE = 4; // raise this when enrichment starts adding new fields, so older cards get filled in too
 
 // ---------- Storage (IndexedDB, because frames and audio do not fit in localStorage) ----------
 // shortcut: all cards are kept in memory, switch to database queries past a couple of thousand
@@ -190,7 +190,12 @@ async function addDictionary(card) {
 
   const meanings = found.flatMap((e) => e.meanings || []);
   const kinds = [...new Set(meanings.map((m) => m.partOfSpeech).filter(Boolean))];
-  if (!kinds.includes(card.pos)) card.pos = (meanings.find((m) => m.definitions?.some((d) => d.example)) || meanings[0])?.partOfSpeech || card.pos;
+  // Version 3 often guessed the wrong part of speech. Cards from Language Reactor bring their own.
+  if (card.done === 3 && !card.scene && !card.form && mainPos(meanings) !== card.pos) {
+    card.pos = '';
+    if (meanings.some((m) => m.definitions?.some((d) => d.definition === card.definition))) card.definition = '';
+  }
+  if (!kinds.includes(card.pos)) card.pos = mainPos(meanings) || card.pos;
   card.alsoPos = kinds.filter((k) => k !== card.pos);
   const same = meanings.filter((m) => m.partOfSpeech === card.pos);
   const defs = (same.length ? same : meanings).flatMap((m) => m.definitions || []);
@@ -244,9 +249,9 @@ async function addFamily(card) {
 }
 
 const pexelsKey = () => localStorage.getItem('pexels') || '';
-async function pexels(query, count) {
+async function pexels(query, count, page = 1) {
   let r;
-  try { r = await fetch('https://api.pexels.com/v1/search?' + new URLSearchParams({ query, per_page: count, orientation: 'landscape' }), { headers: { Authorization: pexelsKey() } }); } catch { throw new Limit(t`Нет связи с Pexels. Проверь интернет.`); }
+  try { r = await fetch('https://api.pexels.com/v1/search?' + new URLSearchParams({ query, per_page: count, page, orientation: 'landscape' }), { headers: { Authorization: pexelsKey() } }); } catch { throw new Limit(t`Нет связи с Pexels. Проверь интернет.`); }
   if (r.status === 401) throw new Limit(t`Pexels не принял ключ. Нажми «Фото Pexels» внизу главной и вставь его ещё раз.`);
   if (!r.ok) throw new Limit(t`Pexels просит подождать. Попробуй через час.`);
   return (await r.json()).photos.map((p) => p.src.large);
@@ -254,15 +259,53 @@ async function pexels(query, count) {
 
 const wiki = (site, params) => getJson(`https://${site}/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', origin: '*', ...params }));
 
-async function addImage(card) {
-  if (card.image || (card.frames?.length && !pexelsKey())) return; // a frame from the show fits better than a random article
-  if (pexelsKey()) return void (card.image ||= (await pexels(card.word, 1))[0] || '');
-  const j = await wiki('en.wikipedia.org', { titles: card.word, prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: 500 });
+// The Wikipedia article about a thing. Articles about albums, films and people with the same name would only confuse.
+async function article(title) {
+  if (!title) return null;
+  const j = await wiki('en.wikipedia.org', { titles: title, redirects: 1, prop: 'pageimages|description|pageprops', ppprop: 'wikibase_item|disambiguation', piprop: 'thumbnail', pithumbsize: 500 });
   const page = Object.values(j?.query?.pages || {})[0];
-  // Articles about albums, films and people with the same name would only confuse.
-  if (page?.thumbnail && !/album|song|single|film|series|band|novel|game|company|surname|name|musician|singer|ship|village|town/i.test(page.description || '')) {
-    card.image ||= page.thumbnail.source;
-  }
+  if (!page?.pageprops || 'disambiguation' in page.pageprops || /album|song|single|film|series|band|novel|game|company|surname|name|musician|singer|ship|village|town/i.test(page.description || '')) return null;
+  const src = page.thumbnail?.source || '';
+  return { id: page.pageprops.wikibase_item, src: EXPLICIT.test([page.title, page.description, decodeURIComponent(src)]) ? '' : src };
+}
+
+async function addImage(card) {
+  if (card.image?.includes('upload.wikimedia.org') && EXPLICIT.test([card.word, decodeURIComponent(card.image)])) card.image = ''; // chosen before the filter existed
+  if (card.gif) return;
+  if (card.pos === 'verb' && giphyKey() && !card.image && !EXPLICIT.test([card.word, card.definition])) card.gif = (await giphy(photoQuery(card, card.word), 1))[0]?.id || '';
+  if (card.gif || card.image || EXPLICIT.test([card.word, card.definition]) || (card.frames?.length && !pexelsKey())) return; // a frame from the show fits better than a random article
+  if (pexelsKey()) return void (card.image ||= (await pexels(photoQuery(card, card.word), 1))[0] || '');
+  const page = await article(card.word) || await article(gist(card.definition));
+  card.image ||= page?.src || '';
+}
+
+// GIPHY does not allow storing its addresses, so a card keeps only the GIF number and shows it in the official player
+const giphyKey = () => localStorage.getItem('giphy') || '';
+async function giphy(q, limit, offset = 0) {
+  let r;
+  try { r = await fetch('https://api.giphy.com/v1/gifs/search?' + new URLSearchParams({ api_key: giphyKey(), q: q.slice(0, 50), limit, offset, rating: 'pg', lang: 'en' })); } catch { throw new Limit(t`Нет связи с GIPHY. Проверь интернет.`); }
+  if (r.status === 401 || r.status === 403) throw new Limit(t`GIPHY не принял ключ. Нажми «Гифки GIPHY» внизу главной и вставь его ещё раз.`);
+  if (!r.ok) throw new Limit(t`GIPHY просит подождать. Попробуй через час.`);
+  return (await r.json()).data.map((g) => ({ id: g.id, src: g.images.fixed_height_small.url }));
+}
+const gifPlayer = (id) => h('iframe', { className: 'gif', src: 'https://giphy.com/embed/' + encodeURIComponent(id), title: t`Гифка`, loading: 'lazy' });
+
+const photoQuery = (card, query) => [...new Set([query, query === card.word && gist(card.definition)])].filter(Boolean).join(' ');
+
+// Photos for the card editor, 20 or so per page. Photos tagged as showing the thing itself come first.
+async function findPhotos(card, query, page) {
+  if (pexelsKey()) return pexels(photoQuery(card, query), 24, page + 1);
+  const idea = query === card.word ? gist(card.definition) : '';
+  const own = await article(query);
+  const found = own || await article(idea);
+  const word = own || !idea ? query : idea;
+  const commons = async (search) => {
+    const j = await wiki('commons.wikimedia.org', { generator: 'search', gsrnamespace: 6, gsrlimit: 15, gsroffset: page * 15, gsrsearch: search + ' filemime:image/jpeg', prop: 'imageinfo', iiprop: 'url', iiurlwidth: 500 });
+    if (j?.error) throw new Error(t`Поиск фото сейчас перегружен. Попробуй через минуту или вставь картинку через Ctrl+V.`);
+    return Object.values(j?.query?.pages || {}).sort((a, b) => a.index - b.index).filter((p) => !EXPLICIT.test(p.title)).map((p) => p.imageinfo?.[0]?.thumburl);
+  };
+  const lists = await Promise.all([found?.id ? commons('haswbstatement:P180=' + found.id) : [], commons(`intitle:"${word.replace(/"/g, '')}"`)]);
+  return [...new Set([page ? '' : found?.src, ...lists.flat()])].filter(Boolean);
 }
 
 let enriching = '';
@@ -305,10 +348,10 @@ function show(...nodes) { app.replaceChildren(...nodes.filter(Boolean)); }
 
 function frame(card, en, ru, turned) {
   return h('div', { className: 'frame' + (turned ? ' turned' : '') },
-    pic(card) && h('img', { src: pic(card), alt: '', onerror() { this.remove(); } }),
+    card.gif ? gifPlayer(card.gif) : pic(card) && h('img', { src: pic(card), alt: '', onerror() { this.remove(); } }),
     h('div', { className: 'subs' }, en && h('div', { className: 'en', lang: 'en' }, en), ru && h('div', { className: 'ru' }, ru)));
 }
-const thumb = (card) => (pic(card) ? h('img', { className: 'thumb', src: pic(card), alt: '', loading: 'lazy' }) : h('div', { className: 'thumb' }));
+const thumb = (card) => (pic(card) ? h('img', { className: 'thumb', src: pic(card), alt: '', loading: 'lazy' }) : h('div', { className: 'thumb still' }, card?.gif && 'GIF'));
 
 function homeView() {
   const sets = setNames();
@@ -328,6 +371,8 @@ function homeView() {
         h('p', {}, due.length ? t`Новые слова и те, что пора вспомнить.` : t`Следующее повторение ${dueText(Math.min(...inSet().map((c) => c.due)))}.`),
         due.length > 0 && h('a', { className: 'button primary big', href: '#/study' }, t`Начать`)),
       deck([...due, ...inSet()].filter(pic).slice(0, 3))),
+    weekStrip(),
+    storyCard(),
     h('div', { className: 'row' }, h('h2', {}, t`Сеты`), h('a', { className: 'button', href: '#/compose' }, t`Составить сет`)),
     h('div', { className: 'sets' }, sets.map((name) => {
       const list = inSet(name), ready = sessionCards(name).length;
@@ -342,8 +387,18 @@ function homeView() {
     })),
     h('div', { className: 'extras' },
       h('p', {}, h('a', { href: reminderUrl(), target: '_blank', rel: 'noreferrer' }, t`Напоминать каждый день в Google Календаре`)),
-      h('button', { className: 'link', onclick: setPexels }, t`Фото Pexels`), h('span', { className: 'muted small' }, pexelsKey() ? t` подключены` : t` не подключены: фото подбираются только к простым словам`)));
+      !matchMedia('(display-mode: standalone)').matches && h('button', { className: 'link', onclick: install }, t`Установить на телефон`),
+      h('button', { className: 'link', onclick: setPexels }, t`Фото Pexels`), h('span', { className: 'muted small' }, pexelsKey() ? t` подключены` : t` не подключены: фото подбираются только к простым словам`),
+      h('button', { className: 'link', onclick: setGiphy }, t`Гифки GIPHY`), h('span', { className: 'muted small' }, giphyKey() ? t` подключены` : t` не подключены: гифку можно вставить ссылкой`)));
 }
+
+let installEvent = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
+async function install() {
+  if (installEvent) { installEvent.prompt(); installEvent = null; return; }
+  ask(t`Открой сайт на телефоне. Android: меню браузера, «Установить приложение». iPhone: в Safari кнопка «Поделиться», «На экран „Домой“».`, t`Понятно`);
+}
+if (location.protocol.startsWith('http')) navigator.serviceWorker?.register('sw.js');
 
 // Opens a ready-made daily event, the user only has to press Save
 function reminderUrl() {
@@ -354,6 +409,19 @@ function reminderUrl() {
 
 // A fan of the next cards
 const deck = (list) => h('div', { className: 'deck', 'aria-hidden': 'true' }, list.map((c) => h('div', {}, pic(c) && h('img', { src: pic(c), alt: '' }), h('span', {}, c.word))));
+
+async function setGiphy() {
+  const key = await ask(t`Вставь бесплатный ключ с сайта developers.giphy.com. Он сохранится только в этом браузере.`, t`Сохранить`, giphyKey());
+  if (key === null) return;
+  localStorage.setItem('giphy', key);
+  if (key) {
+    const list = inSet().filter((c) => c.pos === 'verb' && !c.image && !c.gif);
+    list.forEach((c) => { c.done = 0; });
+    if (list.length) await save(...list);
+    toast(t`Готово. Открой сет и нажми «Дополнить»: сайт подберёт гифки к глаголам.`);
+  }
+  route();
+}
 
 async function setPexels() {
   const key = await ask(t`Вставь бесплатный ключ с сайта pexels.com/api. Он сохранится только в этом браузере.`, t`Сохранить`, pexelsKey());
@@ -377,7 +445,7 @@ function dueText(due) {
 
 function wordRow(card) {
   return h('div', { className: 'word', id: 'w-' + card.id },
-    pic(card) ? thumb(card) : h('button', { className: 'thumb', onclick: () => editCard(card), 'aria-label': t`Добавить фото к ${card.word}` }, t`+ фото`),
+    pic(card) || card.gif ? thumb(card) : h('button', { className: 'thumb', onclick: () => editCard(card), 'aria-label': t`Добавить фото к ${card.word}` }, t`+ фото`),
     h('div', {},
       h('b', { lang: 'en' }, card.word), h('span', { className: 'muted small' }, accent === 'uk' ? card.ipaUk : card.ipaUs),
       card.pos && h('span', { className: 'muted small' }, ' ' + card.pos),
@@ -385,7 +453,37 @@ function wordRow(card) {
       h('p', { className: 'muted small' }, dueText(card.due))),
     h('div', { className: 'row' },
       h('button', { onclick: () => playWord(card), 'aria-label': t`Послушать ${card.word}` }, icon('sound')),
-      h('button', { onclick: () => editCard(card) }, t`Изменить`)));
+      h('button', { onclick: () => editCard(card) }, t`Изменить`),
+      h('button', { onclick: () => removeWord(card), 'aria-label': t`Удалить ${card.word}` }, icon('trash'))));
+}
+
+async function renameSet(set) {
+  const name = await ask(t`Новое название сета`, t`Переименовать`, set);
+  if (!name || name === set) return;
+  if (enriching === set) return toast(t`Подожди, пока дополнятся слова.`);
+  const list = inSet(set);
+  list.forEach((c) => {
+    if (c.set === set) c.set = name;
+    if (c.sets) c.sets = [...new Set(c.sets.map((s) => (s === set ? name : s)))].filter((s) => s !== c.set);
+  });
+  await save(...list);
+  location.hash = link('set', name);
+}
+
+// A word that belongs to several sets only leaves the open one
+async function removeWord(card) {
+  const [, page, arg] = location.hash.split('/').map(decodeURIComponent);
+  const all = [card.set, ...(card.sets || [])], rest = all.filter((s) => s !== arg);
+  if (page === 'set' && rest.length && rest.length < all.length) {
+    if (!await ask(t`Убрать «${card.word}» из этого сета? В других сетах слово останется.`, t`Убрать`)) return;
+    card.set = rest[0];
+    card.sets = rest.slice(1);
+    await save(card);
+  } else {
+    if (!await ask(t`Удалить слово «${card.word}»?`, t`Удалить`)) return;
+    await remove(card);
+  }
+  route();
 }
 
 function setView(set) {
@@ -395,7 +493,7 @@ function setView(set) {
   const status = h('p', { id: 'status', className: 'muted' });
   status.dataset.set = set;
   show(h('div', { className: 'stack' },
-    h('h1', {}, set),
+    h('div', { className: 'row' }, h('h1', {}, set), h('button', { onclick: () => renameSet(set) }, icon('edit'), t`Название`)),
     h('div', { className: 'row' },
       ready ? h('a', { className: 'button primary big', href: link('study', set) }, t`Учить ${ready}`) : h('p', {}, t`Все слова повторены. Возвращайся позже.`),
       h('a', { className: 'button', href: link('import', set) }, t`Добавить слова`),
@@ -404,20 +502,12 @@ function setView(set) {
     status,
     canPlay(set) && h('div', { className: 'games' },
       h('a', { href: link('match', set) }, h('strong', {}, t`Найди пары`), t`Соедини слова со значениями на время`),
-      h('a', { href: link('truth', set) }, h('strong', {}, t`Верно или нет?`), t`Минута на скорость`)),
+      h('a', { href: link('truth', set) }, h('strong', {}, t`Верно или нет?`), t`Минута на скорость`),
+      h('a', { href: link('rain', set) }, h('strong', {}, t`Дождь слов`), t`Поймай слово, пока значение не упало`),
+      gapCards(set).length > 0 && h('a', { href: link('gap', set) }, h('strong', {}, t`Пропуск в реплике`), t`Верни слово на место`)),
     h('div', { className: 'words' }, list.map(wordRow)),
     h('div', { className: 'row' },
-      h('button', { className: 'link', onclick: async () => {
-        const name = await ask(t`Новое название сета`, t`Переименовать`, set);
-        if (!name || name === set) return;
-        if (enriching === set) return toast(t`Подожди, пока дополнятся слова.`);
-        list.forEach((c) => {
-          if (c.set === set) c.set = name;
-          if (c.sets) c.sets = [...new Set(c.sets.map((s) => (s === set ? name : s)))].filter((s) => s !== c.set);
-        });
-        await save(...list);
-        location.hash = link('set', name);
-      } }, t`Переименовать сет`),
+      h('button', { className: 'link', onclick: () => shareSet(set) }, t`Поделиться сетом`),
       h('button', { className: 'link danger', onclick: async () => {
         // Words that also belong to other sets stay there.
         const only = list.filter((c) => c.set === set && !c.sets?.length), shared = list.filter((c) => !only.includes(c));
@@ -471,7 +561,7 @@ translation: перевод на русский. definition: простое об
 Слова:
 `;
 
-function importView(set = '') {
+function importView(set = '', given = null) {
   const name = h('input', { value: set, placeholder: t`Например, Рик и Морти, 2 сезон`, maxLength: 80 });
   name.setAttribute('list', 'set-names');
   const preview = h('div', { className: 'stack wide' });
@@ -566,10 +656,18 @@ function importView(set = '') {
         toast(t`Запрос скопирован. Отправь его в ChatGPT, а ответ вставь сюда.`);
       } }, t`Скопировать запрос для ChatGPT`)),
     preview));
+  if (given) {
+    previewCards(given);
+    preview.scrollIntoView();
+  }
 }
 
 // ---------- Card editor ----------
 async function shrink(blob) {
+  if (blob.type === 'image/gif') { // redrawing would stop the animation
+    if (blob.size > 6e5) throw new Error(t`Эта гифка больше 600 КБ. Найди её на giphy.com и вставь ссылку.`);
+    return new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(blob); });
+  }
   let bitmap;
   try { bitmap = await createImageBitmap(blob); } catch { throw new Error(t`Это не похоже на картинку. Подойдёт JPG, PNG или WebP.`); }
   const k = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height));
@@ -583,7 +681,7 @@ async function shrink(blob) {
 
 function editCard(card) {
   const isNew = !cards.has(card.id);
-  let image = card.image || '';
+  let image = card.image || '', gif = card.gif || '', gifs = [];
   let choices = [...new Set([image, ...(card.frames || [])].filter(Boolean))];
   const inputs = {};
   const field = (key, label, wide, long) => {
@@ -591,35 +689,66 @@ function editCard(card) {
     return h('label', { className: 'field' + (wide ? ' wide' : '') }, label, inputs[key]);
   };
   const photos = h('div', { className: 'photos wide' });
-  const drawPhotos = () => photos.replaceChildren(...choices.map((src) =>
-    h('button', { type: 'button', 'aria-pressed': src === image, 'aria-label': t`Выбрать фото`, onclick: () => { image = src === image ? '' : src; drawPhotos(); } }, h('img', { src, alt: '' }))));
-  const takePhoto = async (blob) => { image = await shrink(blob); choices.unshift(image); drawPhotos(); };
+  const player = h('div', { className: 'wide' });
+  const drawGif = () => player.replaceChildren(...(gif ? [gifPlayer(gif), h('button', { type: 'button', className: 'link', onclick: () => { gif = ''; drawGif(); drawPhotos(); } }, t`Убрать гифку`)] : []));
+  const drawPhotos = () => photos.replaceChildren(...(gifs.length ? gifs.map((g) =>
+    h('button', { type: 'button', 'aria-pressed': g.id === gif, 'aria-label': t`Выбрать гифку`, onclick: () => { gif = g.id; drawGif(); drawPhotos(); } }, h('img', { src: g.src, alt: '' }))) : choices.map((src) =>
+    h('button', { type: 'button', 'aria-pressed': src === image, 'aria-label': t`Выбрать фото`, onclick: () => { image = src === image ? '' : src; gif = ''; drawGif(); drawPhotos(); } }, h('img', { src, alt: '' })))));
+  const takePhoto = async (blob) => {
+    try { image = await shrink(blob); } catch (e) { note.textContent = e.message; return; }
+    choices.unshift(image); gif = ''; gifs = []; drawGif(); drawPhotos();
+  };
 
   const query = h('input', { value: card.word, 'aria-label': t`Что искать` });
-  const note = h('p', { className: 'muted small wide' }, t`Можно скопировать любую картинку в интернете и нажать здесь Ctrl+V. Выбранное фото выделено рамкой.`);
-  const search = async () => {
+  const note = h('p', { className: 'muted small wide' }, t`Можно скопировать любую картинку или ссылку на гифку и нажать здесь Ctrl+V. Для мультиков и кино допиши к слову cartoon или movie.`);
+  let page = 0;
+  const more = h('button', { type: 'button', hidden: true, onclick: () => (gifs.length ? findGifs(page + 1) : search(page + 1)) }, t`Показать ещё`);
+  const findGifs = async (next = 0) => {
+    if (!giphyKey()) {
+      open('https://giphy.com/search/' + encodeURIComponent(photoQuery(card, query.value.trim())), '_blank', 'noreferrer');
+      note.textContent = t`Открыла GIPHY. Скопируй ссылку на гифку (Share, Copy Link) и нажми здесь Ctrl+V.`;
+      return;
+    }
     note.textContent = t`Ищу…`;
     try {
-      if (pexelsKey()) {
-        const photos = await pexels(query.value, 12);
-        choices = [...new Set([...choices, ...photos])];
-        note.textContent = photos.length ? t`Нажми на подходящее фото. Снимки с Pexels.` : t`Ничего не нашлось. Попробуй другое слово по-английски.`;
-        return drawPhotos();
-      }
-      const j = await wiki('commons.wikimedia.org', { generator: 'search', gsrnamespace: 6, gsrlimit: 12, gsrsearch: `${query.value} filetype:bitmap`, prop: 'imageinfo', iiprop: 'url', iiurlwidth: 500 });
-      if (j?.error) throw new Error(t`Поиск фото сейчас перегружен. Попробуй через минуту или вставь картинку через Ctrl+V.`);
-      const found = Object.values(j?.query?.pages || {}).sort((a, b) => a.index - b.index).map((p) => p.imageinfo?.[0]?.thumburl).filter(Boolean);
-      choices = [...new Set([...choices, ...found])];
-      note.textContent = found.length ? t`Нажми на подходящее фото.` : t`Ничего не нашлось. Попробуй другое слово по-английски.`;
+      const found = await giphy(photoQuery(card, query.value.trim()), 24, next * 24);
+      page = next;
+      gifs = next ? [...gifs, ...found] : found;
+      more.hidden = !found.length;
+      note.textContent = found.length ? t`Нажми на подходящую гифку. Powered by GIPHY.` : t`Ничего не нашлось. Попробуй другое слово по-английски.`;
+      drawPhotos();
+    } catch (e) { note.textContent = e.message; }
+  };
+  const search = async (next) => {
+    note.textContent = t`Ищу…`;
+    more.disabled = true;
+    try {
+      const found = (await findPhotos(card, query.value.trim(), next)).filter((src) => !choices.includes(src));
+      page = next;
+      gifs = [];
+      // A new search replaces the old results, but keeps the chosen photo and the frames
+      choices = next ? [...choices, ...found] : [...new Set([image, ...(card.frames || []), ...found].filter(Boolean))];
+      more.hidden = !found.length;
+      note.textContent = !found.length ? (next ? t`Больше фото не нашлось. Попробуй другое слово по-английски.` : t`Ничего не нашлось. Попробуй другое слово по-английски.`)
+        : pexelsKey() ? t`Нажми на подходящее фото. Снимки с Pexels.` : t`Нажми на подходящее фото.`;
       drawPhotos();
     } catch (e) {
       note.textContent = e instanceof Limit && !pexelsKey() ? t`Поиск фото сейчас недоступен. Попробуй через минуту или вставь картинку через Ctrl+V.` : e.message;
     }
+    more.disabled = false;
   };
   const upload = h('input', { type: 'file', accept: 'image/*', className: 'hidden', onchange: () => upload.files[0] && takePhoto(upload.files[0]) });
   dialog.onpaste = (e) => {
     const item = [...e.clipboardData.items].find((i) => i.type.startsWith('image/'));
-    if (item) { e.preventDefault(); takePhoto(item.getAsFile()); }
+    if (item) { e.preventDefault(); return takePhoto(item.getAsFile()); }
+    const text = e.clipboardData.getData('text').trim(), id = giphyId(text);
+    if (id) { e.preventDefault(); gif = id; drawGif(); drawPhotos(); note.textContent = t`Гифка добавлена. Нажми «Сохранить».`; }
+    else if (/^https:\/\/\S+\.(gif|webp|jpe?g|png)(\?\S*)?$/i.test(text)) { // a direct link to a picture on any site
+      e.preventDefault();
+      image = text; choices = [...new Set([text, ...choices])]; gif = ''; gifs = [];
+      drawGif(); drawPhotos();
+      note.textContent = t`Картинка по ссылке добавлена. Если её не видно, сайт запрещает показ: выбери другую.`;
+    }
   };
 
   dialog.replaceChildren(h('form', { className: 'form', onsubmit: async (e) => {
@@ -630,6 +759,7 @@ function editCard(card) {
     if (word !== card.word) Object.assign(card, { audioUk: '', audioUs: '', audioAny: '', ipaUk: '', ipaUs: '', pos: '', alsoPos: [], form: '', more: [], family: [], phrasal: [], done: 0 });
     for (const k in inputs) card[k] = clean(inputs[k].value);
     card.image = image;
+    card.gif = gif;
     await save(card);
     dialog.close();
     if (!study) route(); // keep the current card during a study session
@@ -638,9 +768,9 @@ function editCard(card) {
     h('h2', { className: 'wide' }, isNew ? t`Новая карточка` : t`Изменить карточку`),
     field('word', t`Слово`), field('translation', t`Перевод`),
     field('example', t`Пример`, true, true), field('exampleTr', t`Перевод примера`, true, true), field('definition', t`Определение`, true, true),
-    h('h2', { className: 'wide' }, t`Фото`), photos,
-    h('div', { className: 'type wide' }, query, h('button', { type: 'button', onclick: search }, t`Найти фото`), h('label', { className: 'button' }, t`С компьютера`, upload)),
-    note,
+    h('h2', { className: 'wide' }, t`Фото или гифка`), player, photos,
+    h('div', { className: 'type wide' }, query, h('button', { type: 'button', onclick: () => search(0) }, t`Найти фото`), h('button', { type: 'button', onclick: () => findGifs() }, t`Найти гифку`), h('label', { className: 'button' }, t`С компьютера`, upload)),
+    h('div', { className: 'row wide' }, more, note),
     h('p', { className: 'small wide' }, h('a', { target: '_blank', rel: 'noreferrer', href: 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(card.word), onclick() { this.href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(query.value || inputs.word.value); } }, t`Открыть картинки Google`)),
     h('div', { className: 'row wide' },
       h('button', { className: 'primary' }, t`Сохранить`),
@@ -651,6 +781,7 @@ function editCard(card) {
         await remove(card);
         route();
       } }, t`Удалить`))));
+  drawGif();
   drawPhotos();
   dialog.showModal();
 }
@@ -696,6 +827,12 @@ function route() {
   else if (page === 'study') studyView(arg);
   else if (page === 'match') matchView(arg);
   else if (page === 'truth') truthView(arg);
+  else if (page === 'rain') rainView(arg);
+  else if (page === 'gap') gapView(arg);
+  else if (page === 'stats') statsView();
+  else if (page === 'hard') studyView('', hardCards());
+  else if (page === 'test') testView();
+  else if (page === 'share') sharedView(arg);
   else if (page === 'compose') composeView();
   else if (page === 'import') importView(arg);
   else homeView();

@@ -15,8 +15,7 @@ function makePlan(card) {
   return card.ivl ? [shuffle(['choice', 'listen', 'build', 'type'])[0]] : NEW_WORD_PLAN;
 }
 
-function studyView(set) {
-  const queue = sessionCards(set);
+function studyView(set, queue = sessionCards(set)) {
   study = { set, queue, total: queue.length, passed: 0, plans: new Map(queue.map((c) => [c, { tasks: makePlan(c), step: 0 }])) };
   nextCard();
 }
@@ -70,7 +69,10 @@ function nextStep() {
 
 async function grade(g) {
   const { card, queue, plans } = study;
-  Object.assign(card, review(card, g));
+  // Extra practice of a word that is not due yet must not push its next review further away
+  if (isDue(card) || g === 'again') Object.assign(card, review(card, g));
+  card.log = [...new Set([...(card.log || []), dayNumber()])];
+  if (g === 'again') card.fails = (card.fails || 0) + 1;
   queue.shift();
   if (g === 'again') {
     plans.set(card, { tasks: mode === 'mix' ? RETRY_PLAN : [mode], step: 0 });

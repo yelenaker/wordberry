@@ -1,6 +1,6 @@
 // Run: node core.test.js
 const assert = require('node:assert');
-const { parseText, guessColumns, intervals, review, normalize, decodeText, parseReactor, reactorTable, pickFamily, pickPhrasal, pickSounds } = require('./core.js');
+const { parseText, guessColumns, intervals, review, normalize, decodeText, parseReactor, reactorTable, pickFamily, pickPhrasal, pickSounds, mainPos, dayNumber, streaks, gist, EXPLICIT, giphyId } = require('./core.js');
 
 const fieldsOf = (text, isFile) => guessColumns(parseText(text, isFile)).fields;
 
@@ -59,6 +59,30 @@ assert.deepEqual(pickFamily('limb', [w('limber', 'n adj', 1), w('limbic', 'adj',
 
 assert.deepEqual(pickSounds(['File:Hatch.jpg', 'File:En-au-hatch.ogg', 'File:LL-Q1860 (eng)-Vealhurl-hatch.wav', 'File:en-us-hatch.ogg', 'File:De-hatch.ogg']),
   { uk: 'File:LL-Q1860 (eng)-Vealhurl-hatch.wav', us: 'File:en-us-hatch.ogg', any: 'File:En-au-hatch.ogg' });
+
+// Main part of speech
+const m = (partOfSpeech, n) => ({ partOfSpeech, definitions: Array(n).fill({}) });
+assert.equal(mainPos([m('verb', 2), m('noun', 9)]), 'noun');
+assert.equal(mainPos([m('noun', 2), m('adjective', 1), m('noun', 2), m('verb', 4)]), 'noun');
+assert.equal(mainPos([]), undefined);
+
+// Photo search
+assert.equal(gist('To vomit.'), 'vomit');
+assert.equal(gist('A small, tame animal; a pet'), 'small');
+assert.equal(gist('To move quickly over the ground.'), '');
+assert.equal(gist(undefined), '');
+assert.ok(EXPLICIT.test('File:Woman in lingerie.jpg') && !EXPLICIT.test('File:Red doorbell.jpg'));
+
+// GIPHY links
+for (const url of ['https://giphy.com/gifs/funny-cat-cZ7rmKfFYOvYI', 'https://giphy.com/gifs/cZ7rmKfFYOvYI', 'https://media1.giphy.com/media/cZ7rmKfFYOvYI/200.gif?cid=1', 'https://media.giphy.com/media/v1.Y2lk/cZ7rmKfFYOvYI/giphy.gif', 'https://i.giphy.com/cZ7rmKfFYOvYI.gif', 'https://giphy.com/embed/cZ7rmKfFYOvYI']) assert.equal(giphyId(url), 'cZ7rmKfFYOvYI');
+for (const url of ['funny cat', 'https://giphy.com/search/cat', 'https://evilgiphy.com/gifs/cZ7rmKfFYOvYI', 'https://giphy.com/']) assert.equal(giphyId(url), '');
+
+// Streaks
+assert.deepEqual(streaks([], 100), { now: 0, best: 0 });
+assert.deepEqual(streaks([100, 99, 98, 90], 100), { now: 3, best: 3 });
+assert.deepEqual(streaks([99, 98, 98], 100), { now: 2, best: 2 });
+assert.deepEqual(streaks([98, 97, 96], 100), { now: 0, best: 3 });
+assert.equal(dayNumber(new Date(2026, 2, 30, 0, 5)) - dayNumber(new Date(2026, 2, 29, 23, 55)), 1);
 
 // Russian Excel encoding
 assert.equal(decodeText(new Uint8Array([0xe4, 0xe0]).buffer), 'да');
