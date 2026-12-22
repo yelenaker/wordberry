@@ -211,3 +211,5 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 }
 @media (max-width: 420px) { .options { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.bar { white-space: nowrap; }
+@media (max-width: 960px) { .add span, #account > span:only-of-type:not(:has(small)) { display: none; } }
