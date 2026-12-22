@@ -11,7 +11,7 @@ let db;
 const request = (r) => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 
 async function openDb() {
-  const r = indexedDB.open('flashcards', 1);
+  const r = indexedDB.open(localStorage.getItem('db') || 'flashcards', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('cards', { keyPath: 'id' });
   db = await request(r);
   for (const c of await request(db.transaction('cards').objectStore('cards').getAll())) if (!c.deleted) cards.set(c.id, c);

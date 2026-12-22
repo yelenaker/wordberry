@@ -22,12 +22,25 @@ function drawAccount(who, signIn, signOut) {
   } : signIn;
 }
 
+// У каждого аккаунта своя база в браузере, чтобы слова двух людей не смешались.
+// Первый вошедший забирает слова, добавленные до входа. true: база сменилась, страница перезагружается.
+function switchDb(uid) {
+  const owner = localStorage.getItem('owner') || uid;
+  localStorage.setItem('owner', owner);
+  const name = owner === uid ? 'flashcards' : 'flashcards-' + uid;
+  if (name === (localStorage.getItem('db') || 'flashcards')) return false;
+  localStorage.setItem('db', name);
+  location.reload();
+  return true;
+}
+
 async function startSync() {
   if (!FIREBASE || !location.protocol.startsWith('http')) return;
   try {
     const [{ initializeApp }, auth, fs] = await Promise.all(['app', 'auth', 'firestore'].map((m) => import(`${SDK}firebase-${m}.js`)));
     const fb = initializeApp(FIREBASE), user = auth.getAuth(fb);
     auth.onAuthStateChanged(user, (who) => {
+      if (who && switchDb(who.uid)) return;
       cloud = who && { fs, db: fs.getFirestore(fb), uid: who.uid };
       drawAccount(who, () => auth.signInWithPopup(user, new auth.GoogleAuthProvider()).catch((e) => {
         if (!/popup-closed|cancelled/.test(e.code)) toast(t`Не получилось войти. Разреши всплывающее окно и попробуй ещё раз.`);
@@ -53,7 +66,6 @@ function syncNow() {
   return syncing;
 }
 
-// shortcut: метки синхронизации рассчитаны на один аккаунт в браузере, для нескольких нужна отдельная база на каждый
 async function sync() {
   if (!cloud) return;
   const { fs, db: remote, uid } = cloud;
